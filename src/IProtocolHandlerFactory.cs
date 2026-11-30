@@ -25,6 +25,6 @@ namespace OneIdentity.Scalus
 
     internal interface IProtocolHandlerFactory
     {
-        public IProtocolHandler Create(string uri, ApplicationConfig config);
+        public IProtocolHandler Create(string uri, ApplicationConfig config, string preferredTerminal = null);
     }
 }

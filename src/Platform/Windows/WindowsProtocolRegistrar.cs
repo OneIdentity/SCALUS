@@ -29,7 +29,7 @@ namespace OneIdentity.Scalus
 
     [SupportedOSPlatform("windows")]
 
-    internal class WindowsProtocolRegistrar : IProtocolRegistrar
+    internal class WindowsProtocolRegistrar : IProtocolRegistrar, IRegisteredProtocolSource
     {
         private static readonly string AppName = "SCALUS Protocol Handler";
         private static readonly string Clsid = "scalus.URLHandler.1";
@@ -48,13 +48,35 @@ namespace OneIdentity.Scalus
 
         public bool IsScalusRegistered(string protocol)
         {
-            return RegistryUtils.GetStringValue(GetAppPath() + CapabilitiesUrlAssociationsFragment, protocol) == Clsid;
+            // The URL association for this protocol must point at our ProgId ...
+            if (RegistryUtils.GetStringValue(GetAppPath() + CapabilitiesUrlAssociationsFragment, protocol) != Clsid)
+            {
+                return false;
+            }
+
+            // ... and the ProgId's launch command must invoke *this* binary. A previous
+            // install (for example the packaged build under Program Files) leaves the
+            // association mapped to the same ProgId but with a command that launches a
+            // different executable. Browsers such as Edge resolve the protocol through the
+            // registered-application capability to that stale ProgId, so unless we confirm
+            // the command targets the running binary we would silently hand launches to the
+            // old install. Treat that as "not registered" so registration takes it over.
+            var command = GetClsidCommand();
+            return WindowsCommandLine.InvokesThisBinary(command);
         }
 
         public string GetRegisteredCommand(string protocol)
         {
-            return RegistryUtils.GetStringValue(GetAppPath() + CapabilitiesUrlAssociationsFragment, protocol);
+            if (RegistryUtils.GetStringValue(GetAppPath() + CapabilitiesUrlAssociationsFragment, protocol) != Clsid)
+            {
+                return null;
+            }
+
+            return GetClsidCommand();
         }
+
+        public System.Collections.Generic.IEnumerable<string> GetRegisteredProtocols() =>
+            RegistryUtils.GetValueNames(GetAppPath() + CapabilitiesUrlAssociationsFragment);
 
         public bool Register(string protocol)
         {
@@ -79,7 +101,10 @@ namespace OneIdentity.Scalus
                 return false;
             }
 
-            if (OperatingSystem.IsWindows())
+            // ApplicationAssociationToasts lives only under HKCU (it is a per-user notion). For an
+            // all-users (RootMode) registration there is no HKLM equivalent, so skip it — the machine
+            // registration must not reach into an individual user's toast state.
+            if (OperatingSystem.IsWindows() && !RootMode)
             {
                 if (!RegistryUtils.SetValue(GetAppAssociationToastsPath(), $"{Clsid}_{protocol}", 0, Microsoft.Win32.RegistryValueKind.DWord))
                 {
@@ -103,7 +128,11 @@ namespace OneIdentity.Scalus
                 return true;
             }
 
-            RegistryUtils.DeleteValue(GetAppAssociationToastsPath(), $"{Clsid}_{protocol}");
+            if (!RootMode)
+            {
+                RegistryUtils.DeleteValue(GetAppAssociationToastsPath(), $"{Clsid}_{protocol}");
+            }
+
             RegistryUtils.DeleteValue(GetRegisteredApplicationsPath(), AppName);
 
             foreach (var path in new[] { GetAppPath(), GetClassRegistrationPath() })
@@ -129,20 +158,23 @@ namespace OneIdentity.Scalus
             return res;
         }
 
-        private static bool RegisterClassId(string registrationCommand)
+        private bool RegisterClassId(string registrationCommand)
         {
+            // Always (re)write the launch command so a stale command left by a previous
+            // install is corrected. Returning early when the ProgId key already exists
+            // would leave the old executable path in place and defeat re-registration.
             var path = GetClassRegistrationPath();
-            if (RegistryUtils.GetKey(path) != null)
-            {
-                return true;
-            }
-
             return RegistryUtils.SetValue(path, string.Empty, AppName) &&
                    RegistryUtils.SetValue(path, "URL Protocol", string.Empty) &&
                    RegistryUtils.SetValue(path + "\\shell\\open\\command", string.Empty, registrationCommand);
         }
 
-        private static bool RegisterCapabilities(string protocol)
+        private string GetClsidCommand()
+        {
+            return RegistryUtils.GetStringValue(GetClassRegistrationPath() + "\\shell\\open\\command", string.Empty);
+        }
+
+        private bool RegisterCapabilities(string protocol)
         {
             var path = GetAppPath();
             return RegistryUtils.SetValue(path + CapabilitiesFragment, "ApplicationDescription", AppName)
@@ -150,23 +182,33 @@ namespace OneIdentity.Scalus
                 && RegistryUtils.SetValue(path + CapabilitiesUrlAssociationsFragment, protocol, Clsid);
         }
 
-        private static string GetClassRegistrationPath()
+        // All-users (RootMode) registration targets the machine hive (HKLM); the default
+        // per-user registration targets HKCU. RegistryUtils routes either prefix to the
+        // correct hive, so switching this root is all that is needed to retarget writes,
+        // deletes and reads consistently.
+        private string GetHiveRoot()
         {
-            return $"HKEY_CURRENT_USER\\SOFTWARE\\Classes\\{Clsid}";
+            return RootMode ? "HKEY_LOCAL_MACHINE" : "HKEY_CURRENT_USER";
         }
 
-        private static string GetAppPath()
+        private string GetClassRegistrationPath()
         {
-            return $"HKEY_CURRENT_USER\\SOFTWARE\\{AppId}";
+            return $"{GetHiveRoot()}\\SOFTWARE\\Classes\\{Clsid}";
         }
 
-        private static string GetRegisteredApplicationsPath()
+        private string GetAppPath()
         {
-            return @"HKEY_CURRENT_USER\SOFTWARE\RegisteredApplications";
+            return $"{GetHiveRoot()}\\SOFTWARE\\{AppId}";
+        }
+
+        private string GetRegisteredApplicationsPath()
+        {
+            return $"{GetHiveRoot()}\\SOFTWARE\\RegisteredApplications";
         }
 
         private static string GetAppAssociationToastsPath()
         {
+            // ApplicationAssociationToasts exists only under HKCU; there is no machine-wide form.
             return @"HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\ApplicationAssociationToasts";
         }
     }

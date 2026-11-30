@@ -1,4 +1,4 @@
-﻿// --------------------------------------------------------------------------------------------------------------------
+// --------------------------------------------------------------------------------------------------------------------
 // <copyright file="DefaultRdpUrlParser.cs" company="One Identity Inc.">
 //   This software is licensed under the Apache 2.0 open source license.
 //   https://github.com/OneIdentity/SCALUS/blob/master/LICENSE
@@ -35,8 +35,6 @@ namespace OneIdentity.Scalus.UrlParser
     using System.Text;
     using System.Text.RegularExpressions;
     using System.Web;
-    using Autofac.Core;
-    using Microsoft.AspNetCore.Http;
     using Microsoft.Win32;
     using OneIdentity.Scalus.Dto;
     using OneIdentity.Scalus.Platform;
@@ -69,7 +67,7 @@ namespace OneIdentity.Scalus.UrlParser
         public const string UsernameKey = "username";
         public const string RdpPasswordHashKey = "password 51";
 
-        private readonly IDictionary<string, Tuple<bool, string>> msArgList1 = new Dictionary<string, Tuple<bool, string>>();
+        private readonly Dictionary<string, Tuple<bool, string>> msArgList1 = new Dictionary<string, Tuple<bool, string>>();
 
         private List<(string, Token)> rdpKeys = new List<(string, Token)>
         {
@@ -83,6 +81,7 @@ namespace OneIdentity.Scalus.UrlParser
 
         private Regex rdpPattern = new Regex("^[^:]+:\\/\\/(([^:=]+)(:|=).:([^&]*))");
         private Regex rdpPatt = new Regex("&");
+        private static readonly Regex SingleColonRdpUri = new Regex("^([A-Za-z][A-Za-z0-9+.-]*):([^:=/]+[=:][si]:.*)$", RegexOptions.Singleline);
 
         public DefaultRdpUrlParser(ParserConfig config)
             : base(config)
@@ -93,11 +92,21 @@ namespace OneIdentity.Scalus.UrlParser
 
         public void GetDefaults()
         {
-            var str = GetResource("Default.rdp");
-            var list = str?.Split(Environment.NewLine);
+            var list = GetDefaultTemplateText().Split('\n');
 
             defaultArgs = ParseTemplate(list);
             return;
+        }
+
+        // Returns the built-in default RDP template as LF-canonical text. Used to inline the template
+        // into the configuration (both for one-time migration of legacy UseDefaultTemplate entries and
+        // for prefilling the UI when creating a new RDP application).
+        public static string GetDefaultTemplateText()
+        {
+            var raw = GetResource("Default.rdp") ?? string.Empty;
+            return raw.Replace("\r\n", "\n", StringComparison.Ordinal)
+                .Replace("\r", "\n", StringComparison.Ordinal)
+                .TrimEnd('\n');
         }
 
         public override void PreExecute(IOsServices services)
@@ -137,7 +146,7 @@ namespace OneIdentity.Scalus.UrlParser
 
                     if (res != 0)
                     {
-                        Serilog.Log.Warning($"Failed to sign temp file: {res}, output:{output}, err:{err}");
+                        Serilog.Log.Warning($"Failed to sign temp file: {res}, output: {output}, err: {err}");
                     }
                 }
             }
@@ -145,8 +154,10 @@ namespace OneIdentity.Scalus.UrlParser
 
         public override IDictionary<Token, string> Parse(string url)
         {
+            var originalUrl = url;
+            url = NormalizeSingleColonUri(url);
             Dictionary = DefaultDictionary();
-            Dictionary[Token.OriginalUrl] = url;
+            Dictionary[Token.OriginalUrl] = originalUrl;
             Dictionary[Token.Protocol] = Protocol(url) ?? "rdp";
             Dictionary[Token.RelativeUrl] = StripProtocol(url).TrimEnd('/');
             Dictionary[Token.Port] = "3389";
@@ -156,10 +167,10 @@ namespace OneIdentity.Scalus.UrlParser
             {
                 if (!Uri.TryCreate(url, UriKind.Absolute, out Uri result))
                 {
-                    throw new ParserException($"The RDP parser cannot parse the URL:{url}");
+                    throw new ParserException($"The RDP parser cannot parse the URL: {url}");
                 }
 
-                Log.Information($"Parsing URL{url} as a default URL");
+                Log.Information($"Parsing URL: {url} as a default URL");
                 foreach (var (key, value) in defaultArgs)
                 {
                     if (key.Equals(FullAddressKey, StringComparison.Ordinal))
@@ -180,21 +191,21 @@ namespace OneIdentity.Scalus.UrlParser
             }
             else
             {
-                Log.Information($"Parsing URL{url} as an rdp URL");
+                Log.Information($"Parsing URL: {url} as an rdp URL");
                 ParseArgs(Dictionary[Token.RelativeUrl]);
                 ParseConfig();
             }
 
             // tokens required are username and host
 
-            if (!Dictionary.ContainsKey(Token.User) || string.IsNullOrEmpty(Dictionary[Token.User]))
+            if (!Dictionary.TryGetValue(Token.User, out var userToken) || string.IsNullOrEmpty(userToken))
             {
-                Log.Warning($"The RDP parser could not extract the '{Token.User}' token from the url:{url}");
+                Log.Warning($"The RDP parser could not extract the '{Token.User}' token from the url: {url}");
             }
 
-            if (!Dictionary.ContainsKey(Token.Host) || string.IsNullOrEmpty(Dictionary[Token.Host]))
+            if (!Dictionary.TryGetValue(Token.Host, out var hostToken) || string.IsNullOrEmpty(hostToken))
             {
-                Log.Warning($"The RDP parser could not extract the '{Token.Host}' token from the url:{url}");
+                Log.Warning($"The RDP parser could not extract the '{Token.Host}' token from the url: {url}");
             }
 
             return Dictionary;
@@ -231,9 +242,9 @@ namespace OneIdentity.Scalus.UrlParser
             {
                 var name = match.Groups[2].Value;
                 var val = match.Groups[3].Value + ":" + match.Groups[4].Value;
-                if (msArgList1.ContainsKey(name) && msArgList1[name].Item1)
+                if (msArgList1.TryGetValue(name, out var msArg) && msArg.Item1)
                 {
-                    val = msArgList1[name].Item2;
+                    val = msArg.Item2;
                     newline = name + ":" + val;
                 }
             }
@@ -250,6 +261,41 @@ namespace OneIdentity.Scalus.UrlParser
             }
 
             return list;
+        }
+
+        // The RDP "password 51" field carries a per-user DPAPI-encrypted placeholder password that stops
+        // the client from prompting for a password when connecting through a Safeguard (SPS) gateway. It is
+        // computed at parse time (see ParseArgs) and cannot be expressed in a static template, so ensure it
+        // is emitted for inline/file .rdp templates that don't already carry the field. Only mstsc consumes
+        // this field, so we gate on the .rdp extension (a generic Remmina/xfreerdp template must not get it).
+        // The default-template path (GetDefaultTemplate) already dumps every msArgList1 entry, so the
+        // presence guard prevents a duplicate.
+        protected override IEnumerable<string> GetTemplateOverrides(IEnumerable<string> templateContents)
+        {
+            var lines = templateContents?.ToList() ?? new List<string>();
+
+            if (string.Equals(FileExtension, ".rdp", StringComparison.OrdinalIgnoreCase) &&
+                msArgList1.TryGetValue(RdpPasswordHashKey, out var passwordArg) &&
+                !string.IsNullOrEmpty(passwordArg.Item2) &&
+                !lines.Any(l => l.TrimStart().StartsWith(RdpPasswordHashKey + ":", StringComparison.OrdinalIgnoreCase)))
+            {
+                lines.Add(RdpPasswordHashKey + ":" + passwordArg.Item2);
+            }
+
+            return lines;
+        }
+
+        // The Microsoft-style "rdp:name=s:value&..." form has no "//" after the scheme. Rewrite it to
+        // "rdp://name=s:value&..." so it takes the same parsing path as the documented form.
+        private static string NormalizeSingleColonUri(string url)
+        {
+            if (string.IsNullOrEmpty(url))
+            {
+                return url;
+            }
+
+            var match = SingleColonRdpUri.Match(url);
+            return match.Success ? match.Groups[1].Value + "://" + match.Groups[2].Value : url;
         }
 
         private static string GetScalusThumbprint(IOsServices services)
@@ -307,7 +353,7 @@ namespace OneIdentity.Scalus.UrlParser
 
             if (res != 0)
             {
-                Serilog.Log.Warning($"Failed to create SCALUS signing cert: {res}, output:{output}, err:{err}");
+                Serilog.Log.Warning($"Failed to create SCALUS signing cert: {res}, output: {output}, err: {err}");
             }
 
             var cert = GetScalusSigningCert();
@@ -360,7 +406,11 @@ namespace OneIdentity.Scalus.UrlParser
                     continue;
                 }
 
-                dict[line[0]] = line[1] + ":" + line[2];
+                // Preserve values that themselves contain colons (e.g. host:port in
+                // "full address", or an IPv6 literal). Splitting on ':' and rejoining
+                // only line[1]+line[2] silently truncated everything after the second
+                // colon. (OneIdentity/SCALUS PR #204)
+                dict[line[0]] = string.Join(":", line, 1, line.Length - 1);
             }
 
             return dict;

@@ -24,9 +24,8 @@ namespace OneIdentity.Scalus
     using System;
     using System.Collections.Generic;
     using System.IO;
-    using Newtonsoft.Json;
-    using Newtonsoft.Json.Serialization;
     using OneIdentity.Scalus.Dto;
+    using OneIdentity.Scalus.Util;
 
     internal class ScalusApiConfiguration : ScalusConfigurationBase, IScalusApiConfiguration
     {
@@ -42,6 +41,7 @@ namespace OneIdentity.Scalus
         public List<string> SaveConfiguration(ScalusConfig configuration)
         {
             ValidationErrors = new List<string>();
+            MigrateLegacyTemplates(configuration);
 
             // TODO: Save the file and keep the comments and formatting
             // I think this can be done by switching the config file to
@@ -51,7 +51,7 @@ namespace OneIdentity.Scalus
 
             if (ValidateAndSave(configuration))
             {
-                Load(configFile);
+                Config = Load(configFile);
             }
 
             if (ValidationErrors.Count > 0)
@@ -63,17 +63,32 @@ namespace OneIdentity.Scalus
             return ValidationErrors;
         }
 
+        // Migrates any legacy template fields on disk into inline TemplateContent and re-saves, so the
+        // change is visible in the file for CLI-only users who never open the configuration UI. No-op
+        // when the config is already migrated.
+        public bool MigrateOnDisk()
+        {
+            if (!File.Exists(configFile))
+            {
+                return false;
+            }
+
+            var (_, config) = Validate(File.ReadAllText(configFile));
+            if (config == null || !MigrateLegacyTemplates(config))
+            {
+                return false;
+            }
+
+            Serilog.Log.Information("Migrating legacy templates into the configuration file");
+            SaveConfiguration(config);
+            return ValidationErrors.Count == 0;
+        }
+
         private bool ValidateAndSave(ScalusConfig configuration, bool save = true)
         {
-            var serializerSettings = new JsonSerializerSettings
-            {
-                ContractResolver = new CamelCasePropertyNamesContractResolver(),
-                Formatting = Formatting.Indented,
-            };
-
             try
             {
-                var json = JsonConvert.SerializeObject(configuration, serializerSettings);
+                var json = ScalusJson.Serialize(configuration);
                 var ok = false;
                 (ok, _) = Validate(json);
                 if (ok)

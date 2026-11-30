@@ -25,7 +25,6 @@ namespace OneIdentity.Scalus.Info
     using System.Collections.Generic;
     using System.Linq;
     using System.Runtime.InteropServices;
-    using Newtonsoft.Json;
     using OneIdentity.Scalus.Dto;
     using OneIdentity.Scalus.Platform;
     using OneIdentity.Scalus.Util;
@@ -116,7 +115,7 @@ namespace OneIdentity.Scalus.Info
             }
 
             UserInteraction.Message($"   - Configuration file   : {ConfigurationManager.ScalusJson}");
-            UserInteraction.Message($"   - Logfile              : {ConfigurationManager.LogFile}");
+            UserInteraction.Message($"   - Log directory        : {ConfigurationManager.LogDir}");
             UserInteraction.Message(string.Empty);
             UserInteraction.Message($"   For detailed information about the scalus configuration file, run info -d");
             UserInteraction.Message($"   For detailed information about the tokens that can be used in scalus.json, run info -t");
@@ -216,7 +215,7 @@ namespace OneIdentity.Scalus.Info
    ----------------------------
 
 ");
-            UserInteraction.Message(JsonConvert.SerializeObject(example, Formatting.Indented));
+            UserInteraction.Message(ScalusJson.Serialize(example));
             UserInteraction.Message(@"
 
  * DTO Properties :
@@ -236,7 +235,7 @@ namespace OneIdentity.Scalus.Info
    The following tokens can be used in the scalus configuration file. 
    Each token will be evaluated and replaced when launching the configured application.
 ");
-            var tokenList = ((string[])Enum.GetNames(typeof(ParserConfigDefinitions.Token))).ToList();
+            var tokenList = Enum.GetNames<ParserConfigDefinitions.Token>().ToList();
             tokenList.Sort();
             foreach (var one in tokenList)
             {

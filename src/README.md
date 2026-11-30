@@ -2,15 +2,21 @@
 
 SCALUS consists of 3 major components:
 
-* The CLI: Dispatches URL's to applications. Hosts the GUI.
-* The GUI: Modifies the SCALUS URL -> application configuration.
-* Build & Packaging: Cross platform build and packaging.
+* The CLI (`scalus`): A self-contained native launcher that dispatches URLs to
+  applications and registers/unregisters SCALUS as the OS protocol handler.
+* The GUI (`scalus-ui`): A Photino-hosted Angular desktop app that edits the
+  SCALUS URL -> application configuration. Run the `scalus-ui` executable to open
+  it (there is no `scalus` sub-command for the UI).
+* Build & Packaging: Cross-platform build and packaging scripts.
 
 ## Working with the SCALUS CLI
 
 ### Requirements
 
-* [.NET 6 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/6.0)
+* [.NET 10 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
+* [Node.js 22.x](https://nodejs.org/) + npm — required to build the Angular UI
+  (`scalus-ui`). A CLI-only build (`dotnet build src/Cli/Scalus.Cli.csproj`) does
+  not need it, but building the full solution or the UI project does.
 
 ### Build
 
@@ -38,56 +44,84 @@ SCALUS consists of 3 major components:
     dotnet build
     ```
 
-The following build parameters can be set to customize the build output:
+### Packaging
 
-* /p:Edition=&lt;community | safeguard&gt;
+Cross-platform build and packaging is done with plain scripts (no Cake). Each
+entry point tests, publishes the NativeAOT `scalus` launcher plus the Photino
+`scalus-ui` GUI, and produces an installer for the target runtime:
 
-    Determines which edition to build. The Safeguard edition is supported by OneIdentity. Only binaries built and signed by OneIdentity are supported.
+* macOS / Linux:
 
-* /p:NativeWindowing=&lt;true | false&gt;
+    ```
+    ./build.sh --runtime osx-x64      # -> .pkg + .tar.gz
+    ./build.sh --runtime linux-x64    # -> .deb + .rpm + .tar.gz
+    ```
 
-    Determines whether or not to use native Windowing features. This is currently only supported for Windows platforms. With NativeWindowing enabled SCALUS shows a splash screen on startup and does not display a console Window when invoked to handle a URL.
+    On Linux the `.tar.gz` is always produced; the `.deb`/`.rpm` are built only
+    when [`fpm`](https://fpm.readthedocs.io/) is on `PATH` (otherwise skipped with
+    a warning).
 
-Example:
-```
-dotnet build /p:Edition=community /p:NativeWindowing=true
-```
+* Windows (requires the `wix` dotnet tool + `WixToolset.UI.wixext`):
+
+    ```
+    ./build.ps1 -Runtime win-x64      # -> .msi
+    ```
+
+The underlying steps can also be run directly: `scripts/publish.{sh,ps1}` to
+publish the payload, then the per-OS packager under `scripts/{Osx,Linux,Win}`.
 
 ### Configuration
 
-`appsettings.json` can be used to customize the runtime SCALUS behavior. Set MinLevel to `Debug` to get more detailed log file output. Set `Console` to true to log to the console window. Configuration files are stored in the user's profile folder as determined by the OS. Use the `scalus info` command to see full paths to log and configuration files.
+SCALUS stores its working configuration and preferences in a per-user `SCALUS.json` file in the
+user's profile folder (the exact location is OS-specific). Use the `scalus info` command to see the
+full paths to the configuration and log files.
+
+Logging is on by default at the `Debug` level and logs are written to a per-user, writable log
+directory (so logging works even when SCALUS is installed under a read-only location such as
+Program Files). The log level and console output are controlled from the **Settings** area of the
+configuration UI, which persists them in the `settings` block of `SCALUS.json`:
 
 ```
 {
-  "Logging": {
-    "FileName": "scalus.log",
-    "MinLevel": "Information",
-    "Console": true
-  },
-  "Configuration": {
-    "FileName":  "scalus.json"
+  "settings": {
+    "logLevel": "Debug",
+    "console": false
   }
 }
 ```
+
+During development you can optionally drop an `appsettings.json` to override these
+(`Logging:MinLevel`, `Logging:Console`, `Logging:FileName`, `Configuration:FileName`).
+On Windows and Linux it is read from next to the binary; on macOS it is read from
+the per-user application-support directory. This file is a development-only
+convenience and is not shipped with released builds.
 
 ### Usage
 
 SCALUS command-line usage:
 
 ```
-Session Client Application Launch Uri System (SCALUS)
-Copyright (c) 2022 One Identity LLC
+Description:
+  Session Client Application Launch Uri System (SCALUS)
 
-  info          Show information about the current SCALUS configuration
-  launch        Launch an app configured for the specified URL
-  register      Register SCALUS to handle URLs
-  ui            (Default Verb) Run the configuration UI
-  unregister    Unregister SCALUS for URL handling
-  verify        Run a syntax check on a SCALUS configuration file
-  help          Display more information on a specific command.
-  version       Display version information.
+Usage:
+  scalus [command] [options]
+
+Options:
+  -?, -h, --help  Show help and usage information
+  --version       Show version information
+
+Commands:
+  info        Show information about the current scalus configuration
+  launch      Launch an app configured for the specified URL
+  register    Register SCALUS to handle URLs
+  unregister  Unregister SCALUS for URL handling
+  verify      Run a syntax check on a scalus configuration file
 ```
+
+The configuration GUI is a separate binary (`scalus-ui`), not a `scalus`
+sub-command.
 
 ## Working with the SCALUS GUI
 
-See the [UI developer guide](Ui/README.md).
+See the [UI developer guide](../ui/README.md).

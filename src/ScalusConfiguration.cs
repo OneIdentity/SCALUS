@@ -38,7 +38,7 @@ namespace OneIdentity.Scalus
 
         public IProtocolHandler GetProtocolHandler(string uri)
         {
-            Serilog.Log.Information($"Checking configuration for url:{uri}");
+            Serilog.Log.Information($"Checking configuration for url: {uri}");
             uri = uri.Replace("rdp:", "rdp://");
             // var manually parse out the protocol
             var index = uri.IndexOf("://", StringComparison.Ordinal);
@@ -50,7 +50,7 @@ namespace OneIdentity.Scalus
 
             if (string.IsNullOrEmpty(protocol))
             {
-                Serilog.Log.Warning($"No protocol was specified in the url:{uri}");
+                Serilog.Log.Warning($"No protocol was specified in the url: {uri}");
                 return null;
             }
 
@@ -70,7 +70,7 @@ namespace OneIdentity.Scalus
                 return null;
             }
 
-            return ProtocolHandlerFactory.Create(uri, protocolConfig);
+            return ProtocolHandlerFactory.Create(uri, protocolConfig, Config?.PreferredTerminal);
         }
 
         public ScalusConfig GetConfiguration(string path = null)

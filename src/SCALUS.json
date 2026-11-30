@@ -2,163 +2,182 @@
   "Protocols": [
     {
       "Protocol": "rdp",
-      "AppId": "WindowsRDPDesktopOrApp"
+      "AppId": "windows-rdp"
     },
     {
       "Protocol": "ssh",
       "AppId": "windows-openssh"
     },
     {
-      "Protocol":  "telnet" 
+      "Protocol": "telnet"
     }
   ],
   "Applications": [
-{
-      "id": "WindowsRDPDesktopOrApp",
-      "name": "WindowsRDPDesktopOrApp",
-      "description": "Run an RDP desktop session or an RDP remote app, using a template file",
-      "platforms": [
+    {
+      "Id": "windows-rdp",
+      "Description": "Microsoft Remote Desktop (mstsc.exe): full desktop or RemoteApp. Resolution tracks the client display.",
+      "Name": "Windows RDP [dynamic]",
+      "Platforms": [
         "Windows"
       ],
-      "protocol": "rdp",
-      "parser": {
-        "parserId": "rdp",
-        "options": [
-          "waitforexit"
+      "Protocol": "rdp",
+      "Parser": {
+        "ParserId": "rdp",
+        "Options": [
+          "waitForInputIdle"
         ],
-        "useDefaultTemplate": false,
-        "useTemplateFile": "%AppData%\\WinRdpTemplate.rdp",
-        "postProcessingExec": null,
-        "postProcessingArgs": null
+        "PostProcessingExec": null,
+        "PostProcessingArgs": null,
+        "TemplateContent": "screen mode id:i:2\nuse multimon:i:0\ndynamic resolution:i:1\ndesktopwidth:i:1920\ndesktopheight:i:1080\nsession bpp:i:16\nwinposstr:s:0,1,0,0,1920,1080\ncompression:i:1\nkeyboardhook:i:2\naudiocapturemode:i:0\nvideoplaybackmode:i:1\nconnection type:i:6\nnetworkautodetect:i:0\nbandwidthautodetect:i:1\ndisplayconnectionbar:i:1\nenableworkspacereconnect:i:0\ndisable wallpaper:i:1\nallow font smoothing:i:1\nallow desktop composition:i:1\ndisable full window drag:i:1\ndisable menu anims:i:0\ndisable themes:i:0\ndisable cursor setting:i:0\nbitmapcachepersistenable:i:1\naudiomode:i:0\nredirectprinters:i:1\nredirectcomports:i:0\nredirectsmartcards:i:1\nredirectclipboard:i:1\nredirectposdevices:i:0\nautoreconnection enabled:i:1\nauthentication level:i:2\nprompt for credentials:i:0\nprompt for credentials on client:i:0\nnegotiate security layer:i:1\nremoteapplicationmode:i:%AlternateShell?1:0%\nremoteapplicationname:s:%Remoteapplicationname%\nremoteapplicationprogram:s:%Remoteapplicationprogram%\nalternate shell:s:%AlternateShell%\nshell working directory:s:\ngatewayhostname:s:\ngatewayusagemethod:i:4\ngatewaycredentialssource:i:4\ngatewayprofileusagemethod:i:0\npromptcredentialonce:i:0\ngatewaybrokeringtype:i:0\nuse redirection server name:i:0\nrdgiskdcproxy:i:0\nkdcproxyname:s:\nenablesuperpan:i:0\npinconnectionbar:i:0\ndisable ctrl+alt+del:i:0\nfull address:s:%Host%\nserver port:i:%Port%\nusername:s:%user%",
+        "TemplateExtension": ".rdp"
       },
-      "exec": "C:\\windows\\system32\\mstsc.exe",
-      "args": [
+      "Exec": "C:\\windows\\system32\\mstsc.exe",
+      "Args": [
         "%GeneratedFile%"
       ]
     },
     {
-      "Id": "windows-rdp",
-      "Description": "Run MS Windows RDP Client with a default connection file, which can be customized by the examplePlugin.pl perl script ",
-      "Name": "Windows RDP Client",
-      "Platforms": [ "Windows" ],
+      "Id": "windows-rdp-static",
+      "Description": "Microsoft Remote Desktop (mstsc.exe): full desktop or RemoteApp. Fixed 1920x1080 resolution.",
+      "Name": "Windows RDP [static]",
+      "Platforms": [
+        "Windows"
+      ],
       "Protocol": "rdp",
       "Parser": {
         "ParserId": "rdp",
-        "Options": [ "waitForInputIdle" ],
-        "UseDefaultTemplate": true,
+        "Options": [
+          "waitForInputIdle"
+        ],
         "PostProcessingExec": null,
-        "PostProcessingArgs": null
-
+        "PostProcessingArgs": null,
+        "TemplateContent": "screen mode id:i:1\nsmart sizing:i:1\nuse multimon:i:0\ndesktopwidth:i:1920\ndesktopheight:i:1080\nsession bpp:i:16\nwinposstr:s:0,1,0,0,1920,1080\ncompression:i:1\nkeyboardhook:i:2\naudiocapturemode:i:0\nvideoplaybackmode:i:1\nconnection type:i:6\nnetworkautodetect:i:0\nbandwidthautodetect:i:1\ndisplayconnectionbar:i:1\nenableworkspacereconnect:i:0\ndisable wallpaper:i:1\nallow font smoothing:i:1\nallow desktop composition:i:1\ndisable full window drag:i:1\ndisable menu anims:i:0\ndisable themes:i:0\ndisable cursor setting:i:0\nbitmapcachepersistenable:i:1\naudiomode:i:0\nredirectprinters:i:1\nredirectcomports:i:0\nredirectsmartcards:i:1\nredirectclipboard:i:1\nredirectposdevices:i:0\nautoreconnection enabled:i:1\nauthentication level:i:2\nprompt for credentials:i:0\nprompt for credentials on client:i:0\nnegotiate security layer:i:1\nremoteapplicationmode:i:%AlternateShell?1:0%\nremoteapplicationname:s:%Remoteapplicationname%\nremoteapplicationprogram:s:%Remoteapplicationprogram%\nalternate shell:s:%AlternateShell%\nshell working directory:s:\ngatewayhostname:s:\ngatewayusagemethod:i:4\ngatewaycredentialssource:i:4\ngatewayprofileusagemethod:i:0\npromptcredentialonce:i:0\ngatewaybrokeringtype:i:0\nuse redirection server name:i:0\nrdgiskdcproxy:i:0\nkdcproxyname:s:\nenablesuperpan:i:0\npinconnectionbar:i:0\ndisable ctrl+alt+del:i:0\nfull address:s:%Host%\nserver port:i:%Port%\nusername:s:%user%",
+        "TemplateExtension": ".rdp"
       },
       "Exec": "C:\\windows\\system32\\mstsc.exe",
-      "Args": [ "%GeneratedFile%" ]
+      "Args": [
+        "%GeneratedFile%"
+      ]
     },
     {
-      "Id": "windows-rdp-withtemplate",
-      "Description": "Run MS Windows RDP Client with a user-supplied connection file: exampleRdpTemplate.rdp",
-      "Name": "Windows RDP Client with template",
-      "Platforms": [ "Windows" ],
+      "Id": "windows-royalts-rdp",
+      "Description": "Royal TS (RDP): launches an ad-hoc RDP session directly from the command line. No .rdp file is generated; the host, port, and username are passed as a Royal TS URI and the session connects in one shot.",
+      "Name": "Royal TS [RDP]",
+      "Platforms": [
+        "Windows"
+      ],
       "Protocol": "rdp",
       "Parser": {
         "ParserId": "rdp",
-        "UseTemplateFile": "%AppData%\\exampleRdpTemplate.rdp",
-        "Options": [ "waitForInputIdle" ]
+        "Options": [
+          "waitForInputIdle"
+        ],
+        "PostProcessingExec": null,
+        "PostProcessingArgs": null,
+        "TemplateContent": null,
+        "TemplateExtension": null
       },
-      "Exec": "C:\\windows\\system32\\mstsc.exe",
-      "Args": [ "%GeneratedFile%" ]
+      "Exec": "C:\\Program Files\\Royal TS V7\\RoyalTS.exe",
+      "Args": [
+        "rtsx://rdp%3a%2f%2f%Host%%3a%Port%?using=adhoc&action=connect&username=%user%"
+      ]
     },
-
     {
       "Id": "freerdp",
       "Description": "Run FreeRdp client with the supplied connection settings",
       "Name": "FreeRDP",
-      "Platforms": [ "Linux" ],
+      "Platforms": [
+        "Linux"
+      ],
       "Protocol": "rdp",
       "Parser": {
         "ParserId": "rdp",
         "Options": []
       },
       "Exec": "/usr/bin/xfreerdp",
-      "Args": [ "/u:%User%", "/v:%host%:%Port%", "/p:Safeguard" ]
-    },
-    {
-      "id": "windows-rdp-runapplication",
-      "name": "Windows RDP Client with program template",
-      "description": "Run MS Windows RDP Client with a user-supplied connection file:RdpRemoteAppTemplate.rdp. This template is tailored to run a dedicated application program on the target host",
-      "platforms": [
-        "Windows"
-      ],
-      "protocol": "rdp",
-      "parser": {
-        "parserId": "rdp",
-        "options": [
-          "waitforexit"
-        ],
-        "useDefaultTemplate": false,
-        "useTemplateFile": "%AppData%\\RdpRemoteAppTemplate.rdp",
-        "postProcessingExec": null,
-        "postProcessingArgs": null
-      },
-      "exec": "C:\\windows\\system32\\mstsc.exe",
-      "args": [
-        "%GeneratedFile%"
+      "Args": [
+        "/u:%User%",
+        "/v:%host%:%Port%",
+        "/p:Safeguard"
       ]
     },
     {
       "Id": "windows-openssh",
       "Description": "Run the Windows OpenSSH client. An auth key can be provided by adding the '-i, keypath' arguments.",
       "Name": "Windows OpenSSH",
-      "Platforms": [ "Windows" ],
+      "Platforms": [
+        "Windows"
+      ],
       "Protocol": "ssh",
       "Parser": {
         "ParserId": "ssh",
         "Options": []
       },
-      "Exec": "C:\\Windows\\System32\\OpenSSH\\ssh.exe", 
-      "Args": [ 
-	     "-l",
-	     "%User%",
-	     "%Host%" 
+      "Exec": "C:\\Windows\\System32\\OpenSSH\\ssh.exe",
+      "Args": [
+        "-l",
+        "%User%",
+        "%Host%"
       ]
     },
-
     {
       "Id": "gnome-terminal-ssh",
       "Name": "Gnome Terminal SSH",
       "Description": "Run Open Gnome Terminal on Linux to connect to SSH. An SSH key can be provided by adding the '-i, keyfile' args",
-      "Platforms": [ "Linux" ],
+      "Platforms": [
+        "Linux"
+      ],
       "Protocol": "ssh",
       "Parser": {
         "ParserId": "ssh",
         "Options": []
       },
       "Exec": "/usr/bin/gnome-terminal",
-      "Args": [ "-x", "ssh", "-t", "-l", "%User%", "%Host%" ]
+      "Args": [
+        "-x",
+        "ssh",
+        "-t",
+        "-l",
+        "%User%",
+        "%Host%"
+      ]
     },
-
     {
       "Id": "mac-ssh",
       "Name": "MAC TerminalSSH",
       "Description": "Run Open Terminal on Mac OS with the SSH connection information",
-      "Platforms": [ "Mac" ],
+      "Platforms": [
+        "Mac"
+      ],
       "Protocol": "ssh",
       "Parser": {
         "ParserId": "ssh",
-        "Options": [ "waitforexit" ]
+        "Options": [
+          "waitforexit"
+        ]
       },
       "Exec": "/usr/bin/open",
-      "Args": [ "-b", "com.apple.terminal", "%OriginalURL%" ]
+      "Args": [
+        "-b",
+        "com.apple.terminal",
+        "%OriginalURL%"
+      ]
     },
     {
       "Id": "mac-rdp",
       "Name": "Mac RDP",
       "Description": "Run MS Windows RDP on MAC using default connection settings",
-      "Platforms": [ "Mac" ],
+      "Platforms": [
+        "Mac"
+      ],
       "Protocol": "rdp",
       "Parser": {
         "ParserId": "rdp",
-        "UseDefaultTemplate": true,
-        "Options": [ "wait:60" ]
+        "Options": [
+          "wait:60"
+        ],
+        "TemplateContent": "allow desktop composition:i:0\nallow font smoothing:i:0\nalternate full address:s:\nalternate shell:s:%AlternateShell%\naudiocapturemode:i:0\naudiomode:i:0\nauthentication level:i:2\nautoreconnection enabled:i:1\nbandwidthautodetect:i:1\nbitmapcachepersistenable:i:0\ncamerastoredirect:s:\ncompression:i:0\nconnection type:i:7\ndesktop size id:i:1\ndesktopheight:i:768\ndesktopscalefactor:i:100\ndesktopwidth:i:1024\ndevicestoredirect:s:\ndisable cursor setting:i:0\ndisable full window drag:i:1\ndisable menu anims:i:1\ndisable themes:i:0\ndisable wallpaper:i:0\ndisableconnectionsharing:i:0\ndisplayconnectionbar:i:1\ndomain:s:\ndrivestoredirect:s:\ndynamic resolution:i:0\nenablecredsspsupport:i:1\nenableworkspacereconnect:i:0\nencode redirected video capture:i:1\nfull address:s:%Host%\ngatewaybrokeringtype:i:0\ngatewaycredentialssource:i:4\ngatewayhostname:s:\ngatewayprofileusagemethod:i:0\ngatewayusagemethod:i:4\nkdcproxyname:s:\nkeyboardhook:i:2\nmaximizetocurrentdisplays:i:0\nnegotiate security layer:i:1\nnetworkautodetect:i:1\npromptcredentialonce:i:0\nprompt for credentials on client:i:0\nrdgiskdcproxy:i:0\nredirectclipboard:i:1\nredirectcomports:i:0\nredirectdrives:i:1\nredirected video capture encoding quality:i:0\nredirectposdevices:i:0\nredirectprinters:i:1\nredirectsmartcards:i:1\nremoteapplicationcmdline:s:\nremoteapplicationexpandcmdline:i:1\nremoteapplicationexpandworkingdir:s:\nremoteapplicationfile:s:\nremoteapplicationicon:s:\nremoteapplicationmode:i:0\nremoteapplicationname:s:%Remoteapplicationname%\nremoteapplicationprogram:s:%Remoteapplicationprogram%\nscreen mode id:i:1\nselectedmonitors:s:\nserver port:i:%Port%\nsession bpp:i:32\nshell working directory:s:\nsinglemoninwindowedmode:i:0\nsmart sizing:i:1\nspan monitors:i:1\nuse multimon:i:0\nusbdevicestoredirect:s:\nuse redirection server name:i:0\nusername:s:%user%\nvideoplaybackmode:i:1\nwinposstr:s:0,1,31,47,1688,737",
+        "TemplateExtension": ".rdp"
       },
       "Exec": "/usr/bin/open",
       "Args": [
@@ -167,66 +186,87 @@
         "%GeneratedFile%"
       ]
     },
-
     {
       "Id": "putty-ssh",
       "Description": "Run the Putty client to connect using SSH. An SSH key can be provided by adding the '-i, keyfile' args",
       "Name": "Putty",
-      "Platforms": [ "Windows" ],
+      "Platforms": [
+        "Windows"
+      ],
       "Protocol": "ssh",
       "Parser": {
         "ParserId": "ssh",
         "Options": []
       },
       "Exec": "C:\\Program Files\\PuTTY\\putty.exe",
-      "Args": [ 
-	      "-ssh", 
-	      "%user%@%host%" 
+      "Args": [
+        "-ssh",
+        "-P",
+        "%Port%",
+        "%user%@%host%"
       ]
     },
     {
       "Id": "putty-telnet",
       "Description": "Run the Putty client to connect using telnet",
-      "Name": "Putty Telnet",
-      "Platforms": [ "Windows" ],
+      "Name": "Putty [Telnet]",
+      "Platforms": [
+        "Windows"
+      ],
       "Protocol": "telnet",
       "Parser": {
         "ParserId": "telnet",
         "Options": []
       },
       "Exec": "C:\\Program Files\\PuTTY\\putty.exe",
-      "Args": [ 
-	      "-telnet", 
-	      "%user%@%host%" 
+      "Args": [
+        "-telnet",
+        "-P",
+        "%Port%",
+        "%user%@%host%"
       ]
     },
     {
       "Id": "remmina-rdp",
       "Description": "Run Remmina client on linux to connect to RDP using a user-supplied template:rdp.remmina",
       "Name": "remmina Rdp client",
-      "Platforms": [ "Linux" ],
+      "Platforms": [
+        "Linux"
+      ],
       "Protocol": "rdp",
       "Parser": {
         "ParserId": "rdp",
-        "UseTemplateFile": "%AppData%/rdp.remmina",
-        "Options": [ "waitforexit" ]
+        "Options": [
+          "waitforexit"
+        ],
+        "TemplateContent": "[remmina]\nserver=%Host%\nusername=%User%\nprotocol=RDP\nname=scalusRdp\npassword=Safeguard\ngateway_username=\nwindow_height=525\nssh_tunnel_loopback=0\nserialname=\nprinter_overrides=\nconsole=0\ncolordepth=8\nsecurity=\nprecommand=\ndisable_fastpath=0\npostcommand=\ngroup=\nglyph-cache=0\nssh_tunnel_enabled=0\ndisableclipboard=0\nparallelpath=\ncert_ignore=0\nserialpermissive=0\ngateway_server=\nssh_tunnel_password=\nold-license=0\nresolution_mode=2\ndisableautoreconnect=0\nloadbalanceinfo=\nclientbuild=\nclientname=\nresolution_width=0\nrelax-order-checks=0\ngateway_domain=\nserialdriver=\ndomain=\ngateway_password=\nsmartcardname=\nexec=\nserialpath=\nenable-autostart=0\nshareprinter=0\nshareparallel=0\nssh_tunnel_passphrase=\nquality=0\ndisablepasswordstoring=0\nparallelname=\nviewmode=1\nssh_tunnel_auth=2\nshareserial=0\nsharefolder=\nsharesmartcard=0\nssh_tunnel_username=\nexecpath=\nresolution_height=0\nuseproxyenv=0\nmicrophone=0\ngwtransp=http\nssh_tunnel_privatekey=\nssh_tunnel_server=\nignore-tls-errors=1\nwindow_maximize=0\ngateway_usage=0\nwindow_width=640\nsound=off",
+        "TemplateExtension": ".remmina"
       },
       "Exec": "/usr/bin/remmina",
-      "Args": [ "%GeneratedFile%" ]
+      "Args": [
+        "%GeneratedFile%"
+      ]
     },
     {
       "Id": "remmina-ssh",
       "Description": "Run Remmina client on Linux to connect to SSH using a user-supplied template:ssh.remmina",
       "Name": "remmina SSH client",
-      "Platforms": [ "Linux" ],
+      "Platforms": [
+        "Linux"
+      ],
       "Protocol": "ssh",
       "Parser": {
         "ParserId": "ssh",
-        "UseTemplateFile": "%AppData%/ssh.remmina",
-        "Options": [ "waitforexit" ]
+        "Options": [
+          "waitforexit"
+        ],
+        "TemplateContent": "[remmina]\nserver=%Host%\nusername=%User%\nname=scalusSSH\npassword=\nssh_proxycommand=\nssh_passphrase=\nssh_charset=\nprecommand=\nsshlogenabled=0\nssh_privatekey=\nssh_tunnel_enabled=0\nssh_tunnel_privatekey=\nssh_auth=0\nignore-tls-errors=1\npostcommand=\ndisablepasswordstoring=0\nssh_color_scheme=0\naudiblebell=0\nssh_tunnel_username=\nssh_hostkeytypes=\nssh_tunnel_password=\nenable-autostart=0\nsshlogfolder=\ngroup=\nssh_tunnel_server=\nssh_ciphers=\nssh_tunnel_auth=2\nssh_kex_algorithms=\nssh_compression=0\nssh_tunnel_loopback=0\nexec=\nsshlogname=\nprotocol=SSH\nssh_stricthostkeycheck=0\nssh_tunnel_passphrase=",
+        "TemplateExtension": ".remmina"
       },
       "Exec": "/usr/bin/remmina",
-      "Args": [ "%GeneratedFile%" ]
+      "Args": [
+        "%GeneratedFile%"
+      ]
     }
   ]
 }

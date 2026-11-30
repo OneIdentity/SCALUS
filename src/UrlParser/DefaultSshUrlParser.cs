@@ -1,4 +1,4 @@
-﻿// --------------------------------------------------------------------------------------------------------------------
+// --------------------------------------------------------------------------------------------------------------------
 // <copyright file="DefaultSshUrlParser.cs" company="One Identity Inc.">
 //   This software is licensed under the Apache 2.0 open source license.
 //   https://github.com/OneIdentity/SCALUS/blob/master/LICENSE
@@ -58,6 +58,8 @@ namespace OneIdentity.Scalus.UrlParser
             }
         }
 
+        public virtual string DefaultPort => "22";
+
         public override void PreExecute(IOsServices services)
         {
             base.PreExecute(services);
@@ -66,21 +68,20 @@ namespace OneIdentity.Scalus.UrlParser
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX) && !string.IsNullOrEmpty(tempFile))
             {
-                // Make the temp file executable so it can be passed to the Terminal
+                // Make the temp file executable so it can be passed to the Terminal.
+                // Use a direct file-mode change (owner rwx only) rather than shelling out to
+                // `chmod 777`, which would make the generated script world-writable (local TOCTOU)
+                // and interpolate the path into a /bin/sh command line.
                 Log.Information($"Changing permissions on temp file: {tempFile}");
-                var path = Constants.GetBinaryDirectory();
-                var home = Environment.GetEnvironmentVariable("HOME");
-
-                string output;
-                string err;
-                var res = services.Execute("/bin/sh",
-                    new List<string> { "-c", $"HOME=\"{home}\"; export HOME; chmod 777 {tempFile}" },
-                    out output,
-                    out err);
-
-                if (res != 0)
+                try
                 {
-                    Serilog.Log.Warning($"Failed to change permissions on temp file: {res}, output:{output}, err:{err}");
+                    System.IO.File.SetUnixFileMode(
+                        tempFile,
+                        System.IO.UnixFileMode.UserRead | System.IO.UnixFileMode.UserWrite | System.IO.UnixFileMode.UserExecute);
+                }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Warning($"Failed to change permissions on temp file: {ex.Message}");
                 }
             }
         }
@@ -106,7 +107,7 @@ namespace OneIdentity.Scalus.UrlParser
             {
                 if (!Uri.TryCreate(url, UriKind.Absolute, out Uri result))
                 {
-                    throw new ParserException($"The SSH parser cannot parse URL:{url}");
+                    throw new ParserException($"The SSH parser cannot parse URL: {url}");
                 }
 
                 Parse(result);
@@ -116,20 +117,20 @@ namespace OneIdentity.Scalus.UrlParser
                 SetValue(match, 2, Token.Protocol, false, "ssh");
                 SetValue(match, 4, Token.User, true);
                 SetValue(match, 5, Token.Host, false);
-                SetValue(match, 7, Token.Port, false, "22");
+                SetValue(match, 7, Token.Port, false, DefaultPort);
 
                 GetSafeguardUserValue(Dictionary);
                 ParseConfig();
             }
 
-            if (!Dictionary.ContainsKey(Token.User) || string.IsNullOrEmpty(Dictionary[Token.User]))
+            if (!Dictionary.TryGetValue(Token.User, out var userToken) || string.IsNullOrEmpty(userToken))
             {
-                Log.Warning($"The RDP parser could not extract the '{Token.User}' token from the url:{url}");
+                Log.Warning($"The SSH parser could not extract the '{Token.User}' token from the url: {url}");
             }
 
-            if (!Dictionary.ContainsKey(Token.Host) || string.IsNullOrEmpty(Dictionary[Token.Host]))
+            if (!Dictionary.TryGetValue(Token.Host, out var hostToken) || string.IsNullOrEmpty(hostToken))
             {
-                Log.Warning($"The RDP parser could not extract the '{Token.Host}' token from the url:{url}");
+                Log.Warning($"The SSH parser could not extract the '{Token.Host}' token from the url: {url}");
             }
 
             return Dictionary;

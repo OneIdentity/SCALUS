@@ -25,8 +25,6 @@ namespace OneIdentity.Scalus.Dto
     using System.Collections.Generic;
     using System.Linq;
     using System.Security.Permissions;
-    using CommandLine;
-    using Microsoft.Extensions.Configuration;
 
     public class ScalusConfig
     {
@@ -34,11 +32,26 @@ namespace OneIdentity.Scalus.Dto
         {
             { nameof(Protocols), "The list of protocols configured for SCALUS" },
             { nameof(Applications), "The list of applications available to use" },
+            { nameof(PreferredTerminal), "The terminal used to host terminal-based launches (applications with Parser.RunInTerminal). An empty value or 'auto' detects the user's default terminal for the current platform." },
+            { nameof(Settings), "User preferences (logging level, console output) shared by the launcher and the configuration UI." },
         };
 
         public List<ProtocolMapping> Protocols { get; set; }
 
         public List<ApplicationConfig> Applications { get; set; }
+
+        // Global preference for which terminal hosts terminal-based launches (e.g. SSH). Null/empty
+        // or "auto" means detect the platform default (Windows Terminal vs conhost, the
+        // x-terminal-emulator alternative on Linux, Terminal.app vs iTerm on macOS). Only applies to
+        // applications whose parser sets RunInTerminal.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string PreferredTerminal { get; set; }
+
+        // User preferences (logging level, console output) that persist in this per-user config file
+        // and are read by both the launcher and the configuration UI. Null when the user has never
+        // customized them, in which case the code defaults apply.
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public ScalusSettings Settings { get; set; }
 
         public static Dictionary<string, string> DtoPropertyDescription => dtoPropertyDescription.Append(ProtocolMapping.DtoPropertyDescription).Append(ApplicationConfig.DtoPropertyDescription);
 
@@ -64,15 +77,15 @@ namespace OneIdentity.Scalus.Dto
 
                     if (foundapp == null)
                     {
-                        errors.Add($"Protocol:{one.Protocol} is mapped to undefined application id:{one.AppId}");
+                        errors.Add($"Protocol: {one.Protocol} is mapped to undefined application id: {one.AppId}");
                     }
                     else if (string.IsNullOrEmpty(foundapp.Protocol))
                     {
-                        errors.Add($"Protocol:{one.Protocol} is mapped to application:{foundapp.Name}({one.AppId}) which has no protocol defined");
+                        errors.Add($"Protocol: {one.Protocol} is mapped to application: {foundapp.Name} ({one.AppId}) which has no protocol defined");
                     }
                     else if (!foundapp.Protocol.Equals(one.Protocol, StringComparison.OrdinalIgnoreCase))
                     {
-                        errors.Add($"Protocol:{one.Protocol} is mapped to application:{foundapp.Name}({one.AppId}) which has a different protocol defined: {foundapp.Protocol}");
+                        errors.Add($"Protocol: {one.Protocol} is mapped to application: {foundapp.Name} ({one.AppId}) which has a different protocol defined: {foundapp.Protocol}");
                     }
                 }
 

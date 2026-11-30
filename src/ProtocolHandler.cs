@@ -33,12 +33,14 @@ namespace OneIdentity.Scalus
     {
         private bool disposedValue;
 
-        public ProtocolHandler(string uri, IUrlParser urlParser, ApplicationConfig applicationConfig, IOsServices osServices)
+        public ProtocolHandler(string uri, IUrlParser urlParser, ApplicationConfig applicationConfig, IOsServices osServices, ITerminalResolver terminalResolver = null, string preferredTerminal = null)
         {
             Uri = uri;
             Parser = urlParser;
             OsServices = osServices;
             ApplicationConfig = applicationConfig;
+            TerminalResolver = terminalResolver;
+            PreferredTerminal = preferredTerminal;
         }
 
         private IUrlParser Parser { get; }
@@ -48,6 +50,10 @@ namespace OneIdentity.Scalus
         private IOsServices OsServices { get; }
 
         private ApplicationConfig ApplicationConfig { get; }
+
+        private ITerminalResolver TerminalResolver { get; }
+
+        private string PreferredTerminal { get; }
 
         public static string PreviewOutput(IDictionary<ParserConfigDefinitions.Token, string> dictionary, string cmd, List<string> args)
         {
@@ -69,10 +75,8 @@ namespace OneIdentity.Scalus
                 str.Append(string.Format("   - {0,-16} : {1}{2}", key, val, Environment.NewLine));
             }
 
-            if (dictionary.ContainsKey(ParserConfigDefinitions.Token.GeneratedFile))
+            if (dictionary.TryGetValue(ParserConfigDefinitions.Token.GeneratedFile, out var fname))
             {
-                var fname = dictionary[ParserConfigDefinitions.Token.GeneratedFile];
-
                 if (!string.IsNullOrEmpty(fname) && File.Exists(fname))
                 {
                     var contents = File.ReadAllText(fname);
@@ -84,46 +88,85 @@ namespace OneIdentity.Scalus
             return str.ToString();
         }
 
-        public void Run(bool preview = false)
+        public LaunchResult Run(bool preview = false, string generatedFileDirectory = null, string generatedFileBaseName = null)
         {
+            var result = new LaunchResult { ApplicationId = ApplicationConfig?.Id };
+            var spawned = false;
             try
             {
+                // For a real launch, tell the parser to persist its generated file (e.g. the .rdp file)
+                // into the launches directory alongside the record instead of a self-deleting temp file.
+                if (!preview && !string.IsNullOrEmpty(generatedFileDirectory))
+                {
+                    Parser.SetGeneratedFileTarget(generatedFileDirectory, generatedFileBaseName);
+                }
+
                 var dictionary = Parser.Parse(Uri);
                 Parser.PreExecute(OsServices);
                 var args = Parser.ReplaceTokens(ApplicationConfig.Args);
 
                 var cmd = Parser.ReplaceTokens(ApplicationConfig.Exec.Trim());
-                Serilog.Log.Debug($"Starting external application: '{cmd}' with args: '{string.Join(',', args)}'");
+                result.Command = cmd;
+                result.Args = string.Join(' ', args);
+                CaptureGeneratedFile(dictionary, result);
+                Serilog.Log.Debug($"Starting external application: '{cmd}' with args: '{result.Args}'");
                 if (!File.Exists(cmd))
                 {
-                    Serilog.Log.Error($"Selected application does not exist:{cmd}");
-                    OsServices.OpenText($"Selected application does not exist:{cmd}");
+                    var msg = $"Selected application does not exist: {cmd}";
+                    Serilog.Log.Error(msg);
 
-                    return;
+                    result.Outcome = LaunchOutcome.ConfigError;
+                    result.Error = msg;
+                    return result;
+                }
+
+                // When the application is a terminal-based client (e.g. SSH), host it in the user's
+                // preferred terminal. The existence check above still validates the inner program;
+                // wrapping only changes which process is actually spawned.
+                var execCmd = cmd;
+                var execArgs = args;
+                if (ApplicationConfig.Parser?.RunInTerminal == true && TerminalResolver != null)
+                {
+                    var wrapped = TerminalResolver.Wrap(cmd, args, PreferredTerminal);
+                    execCmd = wrapped.Exec;
+                    execArgs = wrapped.Args as List<string> ?? new List<string>(wrapped.Args);
+                    result.Command = execCmd;
+                    result.Args = string.Join(' ', execArgs);
+                    Serilog.Log.Debug($"Hosting terminal launch in: '{execCmd}' with args: '{result.Args}'");
                 }
 
                 if (preview)
                 {
                     Serilog.Log.Information($"Preview mode - returning");
-                    Console.WriteLine(PreviewOutput(dictionary, cmd, args));
-                    return;
+                    Console.WriteLine(PreviewOutput(dictionary, execCmd, execArgs));
+                    result.Outcome = LaunchOutcome.Preview;
+                    return result;
                 }
 
-                var process = OsServices.Execute(cmd, args);
+                var process = OsServices.Execute(execCmd, execArgs);
                 if (process == null)
                 {
-                    Serilog.Log.Error("Failed to create process for cmd:{cmd}");
-                    throw new ProtocolException($"Failed to create process for cmd:{cmd}");
+                    var msg = $"Failed to create process for cmd: {execCmd}";
+                    Serilog.Log.Error(msg);
+                    throw new ProtocolException(msg);
                 }
 
+                spawned = true;
                 Serilog.Log.Debug("Post execute starting.");
 
                 Parser.PostExecute(process);
                 Serilog.Log.Debug("Post execute complete.");
+
+                result.Outcome = LaunchOutcome.Spawned;
+                result.ExitCode = process.HasExited ? process.ExitCode : null;
+                return result;
             }
             catch (Exception e)
             {
-                OsServices.OpenText($"Launch failed: {e.Message}");
+                Serilog.Log.Error(e, $"Launch failed: {e.Message}");
+                result.Outcome = spawned ? LaunchOutcome.PostExecuteError : LaunchOutcome.SpawnFailed;
+                result.Error = e.Message;
+                return result;
             }
         }
 
@@ -144,6 +187,18 @@ namespace OneIdentity.Scalus
                 }
 
                 disposedValue = true;
+            }
+        }
+
+        // Records the path of the parser-materialized file (e.g. the .rdp file or ssh config) onto the
+        // launch result. For a real launch this is the persisted file inside the launches directory;
+        // this is where launch problems usually hide, so it is captured even when a launch later fails.
+        private static void CaptureGeneratedFile(IDictionary<ParserConfigDefinitions.Token, string> dictionary, LaunchResult result)
+        {
+            if (dictionary.TryGetValue(ParserConfigDefinitions.Token.GeneratedFile, out var fname)
+                && !string.IsNullOrEmpty(fname))
+            {
+                result.GeneratedFile = fname;
             }
         }
     }

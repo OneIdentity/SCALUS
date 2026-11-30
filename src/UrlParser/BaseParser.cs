@@ -1,4 +1,4 @@
-﻿// --------------------------------------------------------------------------------------------------------------------
+// --------------------------------------------------------------------------------------------------------------------
 // <copyright file="BaseParser.cs" company="One Identity Inc.">
 //   This software is licensed under the Apache 2.0 open source license.
 //   https://github.com/OneIdentity/SCALUS/blob/master/LICENSE
@@ -27,6 +27,7 @@ namespace OneIdentity.Scalus.UrlParser
     using System.IO;
     using System.Linq;
     using System.Reactive.Disposables;
+    using System.Text;
     using System.Text.RegularExpressions;
     using System.Threading.Tasks;
     using System.Web;
@@ -41,6 +42,8 @@ namespace OneIdentity.Scalus.UrlParser
         private string fileProcessorExe;
         private List<string> fileProcessorArgs;
         private bool disposedValue;
+        private string generatedFileDirectory;
+        private string generatedFileBaseName;
 
         public BaseParser(ParserConfig config)
         {
@@ -62,6 +65,16 @@ namespace OneIdentity.Scalus.UrlParser
             GC.SuppressFinalize(this);
         }
 
+        // Opt in to persisting the generated file: instead of a temp file that is deleted on dispose,
+        // write it into the given directory with the given base name (extension is appended) and keep
+        // it. Used for real launches so the exact file handed to the client survives in the launch
+        // record. Left unset for preview / verify / tests, which keep the scratch-and-delete behavior.
+        public void SetGeneratedFileTarget(string directory, string baseName)
+        {
+            generatedFileDirectory = directory;
+            generatedFileBaseName = baseName;
+        }
+
         public virtual void PreExecute(IOsServices services)
         {
             if (string.IsNullOrEmpty(fileProcessorExe))
@@ -73,14 +86,14 @@ namespace OneIdentity.Scalus.UrlParser
 
             if (!File.Exists(fileProcessorExe))
             {
-                Log.Error($"Selected file preprocessor does not exist:{fileProcessorExe}");
+                Log.Error($"Selected file preprocessor does not exist: {fileProcessorExe}");
                 return;
             }
 
             string output;
             string err;
             var res = services.Execute(fileProcessorExe, fileProcessorArgs, out output, out err);
-            Log.Information($"File preprocess result:{res}, output:{output}, err:{err}");
+            Log.Information($"File preprocess result: {res}, output: {output}, err: {err}");
         }
 
         public virtual void PostExecute(Process process)
@@ -167,8 +180,27 @@ namespace OneIdentity.Scalus.UrlParser
 
         public abstract IDictionary<Token, string> Parse(string url);
 
+        // URI-derived token values are attacker-controlled (the URL arrives from a clicked link).
+        // Strip control characters - especially CR/LF - so a value containing %0d%0a cannot inject
+        // additional lines/directives when substituted into a generated launch file (.rdp, .remmina, ...).
+        public static string SanitizeTokenValue(string tokenValue)
+        {
+            if (string.IsNullOrEmpty(tokenValue))
+            {
+                return tokenValue;
+            }
+
+            if (!tokenValue.Any(char.IsControl))
+            {
+                return tokenValue;
+            }
+
+            return new string(tokenValue.Where(c => !char.IsControl(c)).ToArray());
+        }
+
         public static string ReplaceToken(string tokenKey, string tokenValue, string line)
         {
+            tokenValue = SanitizeTokenValue(tokenValue);
             var patt = "%" + tokenKey + "%";
             var newline = line;
             newline = Regex.Replace(newline, patt, tokenValue ?? string.Empty, RegexOptions.IgnoreCase);
@@ -196,7 +228,7 @@ namespace OneIdentity.Scalus.UrlParser
             return newline;
         }
 
-        public string GetFullPath(string path)
+        public static string GetFullPath(string path)
         {
             if (Path.IsPathFullyQualified(path))
             {
@@ -222,9 +254,9 @@ namespace OneIdentity.Scalus.UrlParser
         protected static IDictionary<Token, string> DefaultDictionary()
         {
             var dictionary = new Dictionary<Token, string>();
-            foreach (var one in Enum.GetValues(typeof(Token)))
+            foreach (var one in Enum.GetValues<Token>())
             {
-                dictionary[(Token)one] = string.Empty;
+                dictionary[one] = string.Empty;
             }
 
             return dictionary;
@@ -273,7 +305,7 @@ namespace OneIdentity.Scalus.UrlParser
 
         protected static (string host, string port) ParseHost(string host)
         {
-            var sep = host.LastIndexOf(":", StringComparison.Ordinal);
+            var sep = host.LastIndexOf(':');
             if (sep == -1)
             {
                 return (host, null);
@@ -312,21 +344,33 @@ namespace OneIdentity.Scalus.UrlParser
             Dictionary[Token.AppData] = ConfigurationManager.ProdAppPath;
             Dictionary[Token.TempPath] = Path.GetTempPath();
             IEnumerable<string> fileLines = null;
-            if (Config.UseDefaultTemplate)
+            if (Config.HasTemplate)
+            {
+                Log.Information("Using inline template content");
+                if (!string.IsNullOrEmpty(Config.TemplateExtension))
+                {
+                    FileExtension = Config.TemplateExtension;
+                }
+
+                // Template content is stored LF-canonical; split into logical lines here. The target
+                // line ending and encoding are applied when the generated file is written.
+                fileLines = Config.TemplateContent.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+            }
+            else if (Config.UseDefaultTemplate)
             {
                 Log.Information("Using default template");
                 fileLines = GetDefaultTemplate();
             }
             else if (!string.IsNullOrEmpty(Config.UseTemplateFile))
             {
-                Log.Information($"Using template :{Config.UseTemplateFile}");
+                Log.Information($"Using template: {Config.UseTemplateFile}");
                 var templatefile = ReplaceTokens(Config.UseTemplateFile);
                 templatefile = GetFullPath(templatefile);
-                Log.Information($"Using template file:{templatefile}");
+                Log.Information($"Using template file: {templatefile}");
 
                 if (!File.Exists(templatefile))
                 {
-                    Log.Error($"Application template does not exist:{templatefile}");
+                    Log.Error($"Application template does not exist: {templatefile}");
                     throw new ParserException($"Application template file does not exist: {templatefile}");
                 }
 
@@ -348,6 +392,9 @@ namespace OneIdentity.Scalus.UrlParser
 
             if (fileLines != null)
             {
+                // Let the parser inject any dynamically-computed fields that cannot live in a static
+                // template (e.g. the RDP DPAPI password hash). No-op for parsers that don't override it.
+                fileLines = GetTemplateOverrides(fileLines);
                 WriteTempFile(fileLines, FileExtension);
             }
         }
@@ -370,7 +417,7 @@ namespace OneIdentity.Scalus.UrlParser
             }
             catch
             {
-                Log.Warning($"The string does not appear to be a valid URL: {url} ");
+                Log.Warning($"The string does not appear to be a valid URL: {url?.OriginalString} ");
             }
         }
 
@@ -392,54 +439,96 @@ namespace OneIdentity.Scalus.UrlParser
             return templateContents;
         }
 
+        // Token values used to build a generated-file NAME are attacker-controlled (from the URI).
+        // Replace path separators, invalid filename characters, and control characters so a value
+        // cannot traverse directories (../ or ..\) or otherwise break out of the intended folder.
+        private static string SanitizeFileNameComponent(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return value;
+            }
+
+            var invalid = Path.GetInvalidFileNameChars();
+            var sb = new StringBuilder(value.Length);
+            foreach (var c in value)
+            {
+                sb.Append(Array.IndexOf(invalid, c) >= 0 || char.IsControl(c) ? '~' : c);
+            }
+
+            return sb.ToString();
+        }
+
         private void WriteTempFile(IEnumerable<string> lines, string ext)
         {
             try
             {
                 string tempFile;
-                var isSafeguard = Dictionary.ContainsKey(Token.Vault) && !string.IsNullOrEmpty(Dictionary[Token.Vault]);
-                if (isSafeguard)
+                if (!string.IsNullOrEmpty(generatedFileDirectory))
                 {
-                    var guid = Guid.NewGuid().ToString();
-                    var host = Dictionary[Token.TargetHost];
-                    host = Regex.Replace(host, "[.]", "~");
-                    var user = Dictionary[Token.TargetUser];
-                    user = user.Replace('\\', '~');
-                    tempFile = Path.Combine(Path.GetTempPath(),
-                        $"SG-{host}_{user}_{guid}{ext}");
+                    // Real launch: write the file directly into the persistent per-user launches
+                    // directory, named to correlate with the launch record, and DO NOT register it for
+                    // deletion — this is the exact artifact handed to the client, kept for debugging.
+                    Directory.CreateDirectory(generatedFileDirectory);
+                    tempFile = Path.Combine(generatedFileDirectory, generatedFileBaseName + ext);
                 }
                 else
                 {
-                    var host = Dictionary.ContainsKey(Token.Host) && !string.IsNullOrEmpty(Dictionary[Token.Host])
-                        ? Dictionary[Token.Host]
-                        : string.Empty;
-                    var user = Dictionary.ContainsKey(Token.User) && !string.IsNullOrEmpty(Dictionary[Token.User])
-                        ? Dictionary[Token.User]
-                        : string.Empty;
-                    if (!string.IsNullOrEmpty(host) || !string.IsNullOrEmpty(user))
+                    // Scratch file (preview / verify / tests): a temp file that is deleted on dispose.
+                    var isSafeguard = Dictionary.ContainsKey(Token.Vault) && !string.IsNullOrEmpty(Dictionary[Token.Vault]);
+                    if (isSafeguard)
                     {
                         var guid = Guid.NewGuid().ToString();
+                        var host = Dictionary[Token.TargetHost];
                         host = Regex.Replace(host, "[.]", "~");
+                        var user = Dictionary[Token.TargetUser];
                         user = user.Replace('\\', '~');
-
-                        tempFile = Path.Combine(
-                            Path.GetTempPath(),
-                            $"Scalus-{host}_{user}_{guid}{ext}");
+                        tempFile = Path.Combine(Path.GetTempPath(),
+                            $"SG-{SanitizeFileNameComponent(host)}_{SanitizeFileNameComponent(user)}_{guid}{ext}");
                     }
                     else
                     {
-                        tempFile = Path.GetTempFileName();
-                        string renamed = Path.ChangeExtension(tempFile, ext);
-                        File.Move(tempFile, renamed);
-                        tempFile = renamed;
+                        var host = Dictionary.TryGetValue(Token.Host, out var hostValue) && !string.IsNullOrEmpty(hostValue)
+                            ? hostValue
+                            : string.Empty;
+                        var user = Dictionary.TryGetValue(Token.User, out var userValue) && !string.IsNullOrEmpty(userValue)
+                            ? userValue
+                            : string.Empty;
+                        if (!string.IsNullOrEmpty(host) || !string.IsNullOrEmpty(user))
+                        {
+                            var guid = Guid.NewGuid().ToString();
+                            host = Regex.Replace(host, "[.]", "~");
+                            user = user.Replace('\\', '~');
+
+                            tempFile = Path.Combine(
+                                Path.GetTempPath(),
+                                $"Scalus-{SanitizeFileNameComponent(host)}_{SanitizeFileNameComponent(user)}_{guid}{ext}");
+                        }
+                        else
+                        {
+                            tempFile = Path.GetTempFileName();
+                            string renamed = Path.ChangeExtension(tempFile, ext);
+                            File.Move(tempFile, renamed);
+                            tempFile = renamed;
+                        }
                     }
+
+                    Disposables.Add(Disposable.Create(() => File.Delete(tempFile)));
                 }
 
-                Disposables.Add(Disposable.Create(() => File.Delete(tempFile)));
                 var newlines = new List<string>();
+                var isKeyFile = string.Equals(ext, ".remmina", StringComparison.OrdinalIgnoreCase);
                 foreach (var line in lines)
                 {
-                    newlines.Add(ReplaceTokens(line));
+                    var replaced = ReplaceTokens(line);
+                    if (isKeyFile)
+                    {
+                        // Remmina reads GLib key files, where a backslash starts an escape sequence;
+                        // "domain\user" would otherwise be rejected and the value dropped.
+                        replaced = replaced.Replace("\\", "\\\\");
+                    }
+
+                    newlines.Add(replaced);
                 }
 
                 var dir = Path.GetDirectoryName(tempFile);
@@ -448,7 +537,10 @@ namespace OneIdentity.Scalus.UrlParser
                     Directory.CreateDirectory(dir);
                 }
 
-                File.WriteAllText(tempFile, string.Join(Environment.NewLine, newlines));
+                var terminator = ResolveLineEnding(Config.LineEnding, ext);
+                var encoding = ResolveEncoding(Config.Encoding, ext);
+                var content = string.Join(terminator, newlines);
+                File.WriteAllText(tempFile, content, encoding);
                 Dictionary[Token.GeneratedFile] = tempFile;
                 fileProcessorArgs = new List<string>();
                 fileProcessorExe = string.Empty;
@@ -473,12 +565,49 @@ namespace OneIdentity.Scalus.UrlParser
                 }
 
                 Log.Information(
-                    $"Preprocessing cmd:{fileProcessorExe} args:{string.Join(',', fileProcessorArgs)}");
+                    $"Preprocessing cmd: {fileProcessorExe} args: {string.Join(", ", fileProcessorArgs)}");
             }
             catch (Exception e)
             {
                 Log.Error($"Failed to process temp file: {e.Message}");
             }
         }
+
+        private static string ResolveLineEnding(TemplateLineEnding lineEnding, string ext)
+        {
+            switch (lineEnding)
+            {
+                case TemplateLineEnding.Lf:
+                    return "\n";
+                case TemplateLineEnding.CrLf:
+                    return "\r\n";
+                case TemplateLineEnding.Platform:
+                    return Environment.NewLine;
+                default:
+                    // Default: .rdp is written CRLF (mstsc-native); everything else uses LF.
+                    return IsRdp(ext) ? "\r\n" : "\n";
+            }
+        }
+
+        private static Encoding ResolveEncoding(TemplateEncoding encoding, string ext)
+        {
+            switch (encoding)
+            {
+                case TemplateEncoding.Utf8:
+                    return new UTF8Encoding(false);
+                case TemplateEncoding.Utf8Bom:
+                    return new UTF8Encoding(true);
+                case TemplateEncoding.Utf16LeBom:
+                    return new UnicodeEncoding(false, true);
+                case TemplateEncoding.Ansi:
+                    return Encoding.Latin1;
+                default:
+                    // Default: .rdp is written UTF-16 LE + BOM (mstsc-native); everything else UTF-8 (no BOM).
+                    return IsRdp(ext) ? new UnicodeEncoding(false, true) : new UTF8Encoding(false);
+            }
+        }
+
+        private static bool IsRdp(string ext) =>
+            !string.IsNullOrEmpty(ext) && ext.Equals(".rdp", StringComparison.OrdinalIgnoreCase);
     }
 }

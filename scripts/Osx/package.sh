@@ -1,6 +1,6 @@
 #!/bin/bash
 
-version="1.0"
+version=""
 runtime="osx-x64"
 
 infile=""
@@ -9,7 +9,7 @@ outpath=""
 appname="scalus"
 publishdir=""
 isrelease=""
-scalusmacdir=""
+scriptdir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 PARAMS=""
 while(( "$#" )); do
@@ -59,15 +59,6 @@ while(( "$#" )); do
          publishdir="$2"
      shift 2
     ;;
-       --scalusmacdir)
-         if [ -z "$2" ] || [ ${2:0:1} = "-" ]; then 
-            echo "Error : missing scalusmacdir"
-            shift
-            exit 1
-     fi
-         scalusmacdir="$2"
-     shift 2
-    ;;
        --isrelease)
          if [ -z "$2" ] || [ ${2:0:1} = "-" ]; then 
             echo "Error : missing isrelease"
@@ -83,6 +74,15 @@ while(( "$#" )); do
     esac
 done
   
+if [ -z "${version}" ]; then
+    rootdir="$(cd "$scriptdir/../.." && pwd)"
+    version="$(sed -n 's/.*<VersionPrefix>\([^<]*\)<\/VersionPrefix>.*/\1/p' "$rootdir/Directory.Build.props" | head -n1 | tr -d '[:space:]')"
+    if [ -z "${version}" ]; then
+        echo "Error: could not read <VersionPrefix> from Directory.Build.props"
+        exit 1
+    fi
+fi
+
 appid="com.oneidentity.${appname}.macos"
 pkgname="${appname}-${version}-${runtime}.pkg"
 pkgfile="${outpath}/${pkgname}"
@@ -111,11 +111,22 @@ if [ ! -f "${publishdir}/scalus" ]; then
     echo "publishdir must be full path containing published scalus"
     exit 1
 fi
-
-if [ -z "${scalusmacdir}" ]; then 
-    echo "missing scalusmacdir"
+if [ ! -x "${publishdir}/ui/scalus-ui" ]; then
+    echo "publishdir must contain the published Photino GUI at ui/scalus-ui"
     exit 1
 fi
+
+# Normalize to absolute paths. resetEntitlements() cd's into the source app
+# template and never returns, so any later use of a *relative* outpath /
+# publishdir / infile would resolve against the wrong directory and fail
+# (e.g. "missing entitlements.plist"). CI already passes absolute paths; this
+# makes local invocation with relative paths work too.
+mkdir -p "${outpath}"
+outpath="$(cd "${outpath}" && pwd)"
+publishdir="$(cd "${publishdir}" && pwd)"
+infile="$(cd "$(dirname "${infile}")" && pwd)/$(basename "${infile}")"
+pkgfile="${outpath}/${pkgname}"
+pkgtarfile="${outpath}/${pkgtar}"
 
 
 echo "Building from ${infile}"
@@ -182,9 +193,7 @@ function resetInfo()
 
 function resetEntitlements()
 {
-    cd ${scalusmacdir}
-    cd ..
-    cd scripts/Osx/${appname}.app/Contents
+    cd ${scriptdir}/${appname}.app/Contents
     ls
     cp entitlements.plist ${tmpdir}/${appname}.app/Contents/entitlements.plist   
     if [ ! -f ${tmpdir}/${appname}.app/Contents/entitlements.plist ]; then 
@@ -218,20 +227,30 @@ fi
     cp $publishdir/scalus ${tmpdir}/${appname}.app/Contents/MacOS
     chmod u=rwx,go=rx  ${tmpdir}/${appname}.app/Contents/MacOS/scalus
 
-    cp $scalusmacdir/.build/release/scalusmac ${tmpdir}/${appname}.app/Contents/MacOS
-    chmod u=rwx,go=rx  ${tmpdir}/${appname}.app/Contents/MacOS/scalusmac
-
-    mkdir -p ${tmpdir}/${appname}.app/Contents/MacOS/Ui
-    chmod a+rx ${tmpdir}/${appname}.app/Contents/MacOS/Ui
-
-    cp -R $publishdir/Ui/ ${tmpdir}/${appname}.app/Contents/MacOS/Ui
-    chmod a+r ${tmpdir}/${appname}.app/Contents/MacOS/Ui/*
+    # Bundle the Photino config GUI payload (scalus-ui + native webview dylib +
+    # wwwroot + runtime files) under Contents/MacOS/ui. The applet launches
+    # ui/scalus-ui on normal open; URL launches route to the scalus CLI above.
+    mkdir -p ${tmpdir}/${appname}.app/Contents/MacOS/ui
+    cp -R $publishdir/ui/ ${tmpdir}/${appname}.app/Contents/MacOS/ui
+    chmod -R a+rX ${tmpdir}/${appname}.app/Contents/MacOS/ui
+    chmod u=rwx,go=rx ${tmpdir}/${appname}.app/Contents/MacOS/ui/scalus-ui
 
     mkdir -p ${tmpdir}/${appname}.app/Contents/Resources/examples
     chmod a+rx ${tmpdir}/${appname}.app/Contents/Resources/Examples
 
     cp $publishdir/examples/*  ${tmpdir}/${appname}.app/Contents/Resources/examples
     chmod a+r ${tmpdir}/${appname}.app/Contents/Resources/examples/*
+
+    # Replace the stock osacompile applet icon (a generic scroll) with the SCALUS
+    # logomark. osacompile sets CFBundleIconFile=applet, so overwriting
+    # Resources/applet.icns is all that's needed — no Info.plist change.
+    iconsrc="${scriptdir}/assets/scalus.icns"
+    if [ -f "${iconsrc}" ]; then
+        cp "${iconsrc}" ${tmpdir}/${appname}.app/Contents/Resources/applet.icns
+        chmod a+r ${tmpdir}/${appname}.app/Contents/Resources/applet.icns
+    else
+        echo "[WARN] ${iconsrc} not found; app will use the default applet icon"
+    fi
 
     if [ "$isrelease" = "False" ]; then
         echo "[INFO] Not signing the app bundle files as this is not a release build"
@@ -269,7 +288,7 @@ function build_package()
     sub(/customLocation=\"[^\"]+\"/, str);
     if ($0 ~ /<\/installer-gui-script>/)
     {
-        print "  <domains enable_anywhere=\"false\" enable_currentUserHome=\"true\" enable-localSystem=\"false\">"
+        print "  <domains enable_anywhere=\"false\" enable_currentUserHome=\"true\" enable-localSystem=\"true\">"
         print "  </domains>"
     }
 

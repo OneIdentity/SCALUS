@@ -1,102 +1,102 @@
-﻿<?xml version="1.0"?>
-<?define ProductUpgradeCode="71bf8eb3-8498-438a-b1c4-e5165e0ed7a4"?>
-<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" UpgradeCode="$(var.ProductUpgradeCode)" Name="SCALUS" Version="$(var.Version)" Manufacturer="One Identity" Language="1033">
-    <Package InstallerVersion="$(var.Minimum_Version)" Compressed="yes" Comments="Windows Installer Package" InstallScope="perMachine"/>
-    <Media Id="1" Cabinet="product.cab" EmbedCab="yes"/>
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SCALUS Windows installer (WiX v4+ schema, built with the `wix` dotnet tool).
 
-    <Icon Id="icon.ico" SourceFile="$(var.tmpdir)\icon.ico"/>
+  Replaces the legacy WiX 3 authoring. The whole published payload is harvested
+  automatically with the <Files> element so the Photino UI (ui\scalus-ui.exe plus
+  its native webview .dll, wwwroot and ~200 runtime files) ships without listing
+  every file by hand. The old local-web-server UI (web.config, Ui\Web\*) is gone.
+
+  Required build variables (passed with `-d name=value`):
+    sourcedir - the published payload (Publish\<config>\<rid>)
+    tmpdir    - staging dir holding icon.ico, banner.bmp, dialog.bmp, license.rtf
+    Version   - product version (e.g. 1.1.0.123)
+  Required extensions: WixToolset.UI.wixext
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package Name="SCALUS"
+           Manufacturer="One Identity"
+           Version="$(var.Version)"
+           UpgradeCode="71bf8eb3-8498-438a-b1c4-e5165e0ed7a4"
+           Scope="perMachine"
+           Compressed="yes">
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of [ProductName] is already installed. If you are sure you want to downgrade, remove the existing installation via Programs and Features." />
+
+    <!-- Add/Remove Programs icon. -->
+    <Icon Id="icon.ico" SourceFile="$(var.tmpdir)\icon.ico" />
     <Property Id="ARPPRODUCTICON" Value="icon.ico" />
 
-    <Upgrade Id="$(var.ProductUpgradeCode)">
-      <UpgradeVersion Minimum="$(var.Version)" IncludeMinimum="no" OnlyDetect="no" Property="NEWERVERSIONDETECTED"/>
-      <UpgradeVersion Minimum="0.0.0.0" Maximum="$(var.Version)" IncludeMinimum="yes" IncludeMaximum="yes" Property="OLDERVERSIONBEINGUPGRADED"/>
-    </Upgrade>
-    <Condition Message="A newer version of this software is already installed.">NOT NEWERVERSIONDETECTED</Condition>
-    <MajorUpgrade AllowSameVersionUpgrades="yes" AllowDowngrades="no" DowngradeErrorMessage="A newer version of [ProductName] is already installed. If you are sure you want to downgrade, remove the existing installation via Programs and Features." Schedule="afterInstallFinalize"/>
-
+    <!-- WixUI_Minimal chrome. -->
     <WixVariable Id="WixUILicenseRtf" Value="$(var.tmpdir)\license.rtf" />
     <WixVariable Id="WixUIBannerBmp" Value="$(var.tmpdir)\banner.bmp" />
     <WixVariable Id="WixUIDialogBmp" Value="$(var.tmpdir)\dialog.bmp" />
-
-    <Directory Id="TARGETDIR" Name="SourceDir">
-      <Directory Id="$(var.Program_Files)">
-        <Directory Id="INSTALLDIR" Name="SCALUS">
-          <Component Id="ApplicationFiles" Guid="7f90994e-447c-4415-a1a1-1134e1acbd0e">
-            <File Id="AppFile1" Source="$(var.sourcedir)\appsettings.json" />
-            <File Id="AppFile2" Source="$(var.sourcedir)\scalus.exe" />
-            <File Id="AppFile3" Source="$(var.sourcedir)\web.config" />
-            <File Id="AppFile4" Source="$(var.tmpdir)\readme.txt" />
-          </Component>
-          <Directory Id="UIDIR" Name="Ui">
-            <Directory Id="WEBDIR" Name="Web">
-              <Component Id="WebFiles" Guid="f115e668-a06c-4a8c-befd-887230753c6a">
-                <File Id="WebFiles1" Source="$(var.sourcedir)\Ui\Web\3rdpartylicenses.txt" />
-                <File Id="WebFiles2" Source="$(var.sourcedir)\Ui\Web\favicon.ico" />
-                <File Id="WebFiles3" Source="$(var.sourcedir)\Ui\Web\index.html" />
-                <File Id="WebFiles4" Source="$(var.sourcedir)\Ui\Web\main.js" />
-                <File Id="WebFiles5" Source="$(var.sourcedir)\Ui\Web\polyfills.js" />
-                <File Id="WebFiles6" Source="$(var.sourcedir)\Ui\Web\runtime.js" />
-                <File Id="WebFiles7" Source="$(var.sourcedir)\Ui\Web\styles.css" />
-              </Component>
-              <Directory Id="ASSETSDIR" Name="assets">
-                <Component Id="AssetsFiles" Guid="916a22b0-ffa5-42f2-b1db-6e284c315691">
-                  <File Id="AssetsFiles1" Source="$(var.sourcedir)\Ui\Web\assets\CommunityScalusLogo.Masthead.svg" />
-                  <File Id="AssetsFiles2" Source="$(var.sourcedir)\Ui\Web\assets\SafeguardScalusLogo.Masthead.svg" />
-                </Component>
-              </Directory>
-            </Directory>
-          </Directory>
-          <Directory Id="ExampleDir" Name="Examples">
-            <Component Id="ExampleFiles" Guid="c6771984-a17d-40b3-861d-7d2490ed7b33">
-              <File Id="eg1" Source="$(var.tmpdir)\examples\examplePlugin.pl" />
-              <File Id="eg2" Source="$(var.tmpdir)\examples\exampleRdpTemplate.rdp" />
-              <File Id="eg3" Source="$(var.tmpdir)\examples\SCALUS.json" />
-              <File Id="eg4" Source="$(var.tmpdir)\examples\rdp.remmina" />
-              <File Id="eg5" Source="$(var.tmpdir)\examples\ssh.remmina" />
-              <File Id="eg6" Source="$(var.tmpdir)\examples\RdpRemoteAppTemplate.rdp" />
-              <File Id="eg7" Source="$(var.tmpdir)\examples\WinRdpTemplate.rdp" />
-            </Component>
-          </Directory>
-        </Directory>
-      </Directory>
-      <Directory Id="ProgramMenuFolder">
-        <Directory Id="ProgramMenuSubfolder" Name="SCALUS">
-          <Component Id="ApplicationShortcuts" Guid="43811f49-72ad-47ff-984f-6b11d9c9f5c9">
-            <Shortcut Id="ApplicationShortcut1" Name="SCALUS" Description="SCALUS Configuration"
-                      Target="[INSTALLDIR]scalus.exe" WorkingDirectory="INSTALLDIR" Icon="icon.ico"/>
-            <Shortcut Id="ApplicationShortcut2" Name="Readme" Description="SCALUS ReadMe"
-                      Target="[INSTALLDIR]readme.txt" WorkingDirectory="INSTALLDIR"/>
-            <RegistryValue Root="HKCU" Key="Software\OneIdentity\SCALUS" Name="installed" Type="integer" Value="1" KeyPath="yes"/>
-            <RemoveFolder Id="ProgramMenuSubfolder" On="uninstall"/>
-          </Component>
-        </Directory>
-      </Directory>
-    </Directory>
+    <ui:WixUI Id="WixUI_Minimal" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch SCALUS" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
 
-    <Property Id="WixShellExecTarget" Value="[#AppFile2]" />
-    <CustomAction Id="LaunchApplication" BinaryKey="WixCA" DllEntry="WixShellExec" Impersonate="yes" />
-
+    <CustomAction Id="LaunchScalusUi" Return="asyncNoWait" Impersonate="yes"
+                  Execute="immediate" Directory="INSTALLDIR"
+                  ExeCommand="&quot;[INSTALLDIR]ui\scalus-ui.exe&quot;" />
     <UI>
-      <UIRef Id="WixUI_Minimal" />
-      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchApplication">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed
-      </Publish>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchScalusUi"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed" />
     </UI>
 
-    <Property Id="WixShellExecReadFile" Value="[#AppFile5]" />
-    <CustomAction Id="LaunchFile" BinaryKey="WixCA" DllEntry="WixShellExec" Impersonate="yes" />
-
-    <Feature Id="DefaultFeature" Level="1">
-      <ComponentRef Id="ApplicationFiles"/>
-      <ComponentRef Id="ExampleFiles"/>
-      <ComponentRef Id="ApplicationShortcuts"/>
-      <ComponentRef Id="WebFiles"/>
-      <ComponentRef Id="AssetsFiles"/>
-    </Feature>
+    <!-- Deregister protocol handlers on uninstall (not on upgrade). -->
+    <CustomAction Id="UninstallScalusUser" Return="check" Impersonate="yes" Execute="deferred"
+                  Directory="INSTALLDIR"
+                  ExeCommand="&quot;[INSTALLDIR]scalus.exe&quot; unregister --remove-configuration" />
+    <CustomAction Id="UninstallScalusMachine" Return="check" Impersonate="no" Execute="deferred"
+                  Directory="INSTALLDIR"
+                  ExeCommand="&quot;[INSTALLDIR]scalus.exe&quot; unregister --root" />
     <InstallExecuteSequence>
-      <Custom Action="UninstallScalus" After="InstallInitialize">(NOT UPGRADINGPRODUCTCODE) AND (REMOVE="ALL") </Custom>
+      <Custom Action="UninstallScalusMachine" After="InstallInitialize"
+              Condition="(NOT UPGRADINGPRODUCTCODE) AND (REMOVE=&quot;ALL&quot;)" />
+      <Custom Action="UninstallScalusUser" After="UninstallScalusMachine"
+              Condition="(NOT UPGRADINGPRODUCTCODE) AND (REMOVE=&quot;ALL&quot;)" />
     </InstallExecuteSequence>
-    <CustomAction Id="UninstallScalus" Return="check" Impersonate="yes" Execute="deferred" Directory="INSTALLDIR" ExeCommand="[INSTALLDIR]scalus.exe unregister"/>
-  </Product>
+
+    <Feature Id="DefaultFeature" Title="SCALUS" Level="1">
+      <ComponentGroupRef Id="PayloadFiles" />
+      <ComponentGroupRef Id="ApplicationShortcuts" />
+    </Feature>
+  </Package>
+
+  <!-- Install location: %ProgramFiles%\SCALUS (native bitness). -->
+  <Fragment>
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="INSTALLDIR" Name="SCALUS" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ProgramMenuSubfolder" Name="SCALUS" />
+    </StandardDirectory>
+  </Fragment>
+
+  <!-- Harvest the entire published payload (scalus.exe, ui\**, examples\**, readme.txt). -->
+  <Fragment>
+    <ComponentGroup Id="PayloadFiles" Directory="INSTALLDIR">
+      <Files Include="$(var.sourcedir)\**" />
+    </ComponentGroup>
+  </Fragment>
+
+  <!-- Start Menu shortcuts: the GUI and the readme. -->
+  <Fragment>
+    <ComponentGroup Id="ApplicationShortcuts" Directory="ProgramMenuSubfolder">
+      <Component Id="ApplicationShortcuts" Guid="43811f49-72ad-47ff-984f-6b11d9c9f5c9">
+        <Shortcut Id="ApplicationShortcut1" Name="SCALUS" Description="SCALUS Configuration"
+                  Target="[INSTALLDIR]ui\scalus-ui.exe" WorkingDirectory="INSTALLDIR" Icon="icon.ico" />
+        <Shortcut Id="ApplicationShortcut2" Name="Readme" Description="SCALUS ReadMe"
+                  Target="[INSTALLDIR]examples\readme.txt" WorkingDirectory="INSTALLDIR" />
+        <RegistryValue Root="HKCU" Key="Software\OneIdentity\SCALUS" Name="installed"
+                       Type="integer" Value="1" KeyPath="yes" />
+        <RemoveFolder Id="ProgramMenuSubfolder" On="uninstall" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
 </Wix>

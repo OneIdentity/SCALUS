@@ -24,10 +24,9 @@ namespace OneIdentity.Scalus.Dto
     using System;
     using System.Collections.Generic;
     using System.Linq;
-    using Newtonsoft.Json;
-    using Newtonsoft.Json.Converters;
+    using System.Text.Json.Serialization;
 
-    [JsonConverter(typeof(StringEnumConverter))]
+    [JsonConverter(typeof(JsonStringEnumConverter<Platform>))]
     public enum Platform
     {
         Windows = 0,
@@ -42,7 +41,7 @@ namespace OneIdentity.Scalus.Dto
             { nameof(Id), "The unique identifier for an application that can be configured to launch for the selected protocol" },
             { nameof(Name), "User-friendly name for the application" },
             { nameof(Description), "Optional description of this application" },
-            { nameof(Platforms), $"The list of platforms supported for this application. Valid values are: {string.Join(',', Enum.GetValues(typeof(Platform)).Cast<Platform>())}" },
+            { nameof(Platforms), $"The list of platforms supported for this application. Valid values are: {string.Join(',', Enum.GetValues<Platform>())}" },
             { nameof(Protocol), "The protocol supported for this application" },
             { nameof(Parser), $"The parser that will be used to interpret the URL. The available values are: {string.Join(',', ProtocolHandlerFactory.GetSupportedParsers())}" },
             { nameof(Exec), "The full path to the command to run. This can contain any of the supported tokens." },
@@ -82,7 +81,7 @@ namespace OneIdentity.Scalus.Dto
 
             if (string.IsNullOrEmpty(Exec))
             {
-                errors.Add($"An Exec must be configured for application:{Name}({Id})");
+                errors.Add($"An Exec must be configured for application: {Name} ({Id})");
             }
 
             if (!ProtocolMapping.ValidateProtocol(Protocol, out string err))
@@ -92,12 +91,12 @@ namespace OneIdentity.Scalus.Dto
 
             if (string.IsNullOrEmpty(Name))
             {
-                errors.Add($"Application:{Id} must have a name");
+                errors.Add($"Application: {Id} must have a name");
             }
 
             if (Platforms.Count == 0)
             {
-                errors.Add($"Application:{Name}({Id}) does not have any platforms defined.");
+                errors.Add($"Application: {Name} ({Id}) does not have any platforms defined.");
             }
 
             Parser?.Validate(errors);
